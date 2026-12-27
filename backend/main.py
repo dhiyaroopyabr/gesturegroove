@@ -12,9 +12,9 @@ from typing import Literal
 import cv2
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .gestures import MODEL_PATH, load_model, normalize_landmarks, train_model
@@ -27,6 +27,22 @@ app = FastAPI(title="GestureGroove API", version="1.0.0", description="Webcam ha
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 spotify = SpotifyClient()
 model = load_model()
+HAND_MODEL_PATH = ROOT / "data" / "models" / "hand_landmarker.task"
+
+def ensure_hand_model() -> Path:
+    if HAND_MODEL_PATH.exists():
+        return HAND_MODEL_PATH
+    HAND_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    url = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
+           "hand_landmarker/float16/1/hand_landmarker.task")
+    temp_path = HAND_MODEL_PATH.with_suffix(".task.download")
+    try:
+        urllib.request.urlretrieve(url, temp_path)
+        temp_path.replace(HAND_MODEL_PATH)
+    except Exception as exc:
+        temp_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Could not download the MediaPipe hand model: {exc}")
+    return HAND_MODEL_PATH
 
 class PredictRequest(BaseModel):
     landmarks: list[list[float]] = Field(..., min_length=21, max_length=21)
@@ -74,18 +90,7 @@ class Camera:
                     # The Tasks API needs a local .task model asset.
                     from mediapipe.tasks import python
                     from mediapipe.tasks.python import vision
-                    model_path = ROOT / "data" / "models" / "hand_landmarker.task"
-                    if not model_path.exists():
-                        model_path.parent.mkdir(parents=True, exist_ok=True)
-                        url = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
-                               "hand_landmarker/float16/1/hand_landmarker.task")
-                        temp_path = model_path.with_suffix(".task.download")
-                        try:
-                            urllib.request.urlretrieve(url, temp_path)
-                            temp_path.replace(model_path)
-                        except Exception as exc:
-                            temp_path.unlink(missing_ok=True)
-                            raise RuntimeError(f"Could not download the MediaPipe hand model: {exc}")
+                    model_path = ensure_hand_model()
                     options = vision.HandLandmarkerOptions(
                         base_options=python.BaseOptions(model_asset_path=str(model_path)),
                         running_mode=vision.RunningMode.VIDEO,
@@ -150,35 +155,33 @@ class Camera:
                     self.mp.solutions.drawing_utils.draw_landmarks(frame, hand, self.mp.solutions.hands.HAND_CONNECTIONS)
                 else:
                     self._draw_task_landmarks(frame, hand)
-                if model is not None and conf >= 0.8:
-                    self._maybe_control(gesture)
             else:
                 self.latest = {"gesture": "No hand", "confidence": 0.0, "metadata": {"hand_detected": False}}
             self.last_error = None
             return frame
 
-    def _maybe_control(self, gesture):
-        mapping = {"open_palm": "play_pause", "thumbs_up": "like", "two_fingers": "next", "swipe_left": "previous", "pinch": "mute"}
-        now = time.monotonic(); cooldown = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.2"))
-        if gesture not in mapping or now - self.last_action < cooldown: return
-        if gesture == self.last_gesture and now - self.last_action < cooldown * 1.6: return
-        self.last_action, self.last_gesture = now, gesture
-        if spotify.token:
-            try:
-                if gesture == "pinch":
-                    current = spotify.current_track()
-                    vol = ((current.get("device") or {}).get("volume_percent"))
-                    self.muted = vol != 0
-                    spotify.request("PUT", "/me/player/volume", params={"volume_percent": 0 if self.muted else 35})
-                else: spotify.action(mapping[gesture])
-            except Exception as exc: print(f"Gesture control failed: {exc}")
 
 camera = Camera()
 
 @app.get("/api/health")
 def health():
     return {"status": "ok", "model_ready": model is not None, "spotify_configured": spotify.configured,
-            "spotify_connected": spotify.token is not None, "model_path": str(MODEL_PATH.name)}
+            "training_enabled": os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() == "true",
+            "model_path": str(MODEL_PATH.name)}
+
+@app.get("/api/config")
+def app_config():
+    return {"spotify_client_id": spotify.client_id,
+            "spotify_redirect_uri": spotify.redirect_uri,
+            "training_enabled": os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() == "true"}
+
+@app.get("/api/hand-model")
+def hand_model_asset():
+    try:
+        return FileResponse(ensure_hand_model(), media_type="application/octet-stream", filename="hand_landmarker.task",
+                            headers={"Cache-Control": "public, max-age=86400"})
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
 
 @app.post("/predict")
 def predict(payload: PredictRequest):
@@ -191,16 +194,18 @@ def predict(payload: PredictRequest):
             "metadata": {"hand_detected": True, "landmark_count": 21, "model_ready": True}}
 
 @app.post("/control")
-def control(payload: ControlRequest):
-    if not spotify.token: raise HTTPException(401, "Connect Spotify first at /auth/login")
+def control(payload: ControlRequest, authorization: str | None = Header(default=None)):
     try:
-        current = spotify.action(payload.action)
+        current = spotify.action(payload.action, bearer_token(authorization))
         return {"status": "ok", "gesture": payload.gesture, "action": payload.action, "current_track": current}
-    except (ValueError, RuntimeError, PermissionError) as exc: raise HTTPException(400, str(exc))
+    except PermissionError as exc: raise HTTPException(401, str(exc))
+    except (ValueError, RuntimeError) as exc: raise HTTPException(400, str(exc))
     except Exception as exc: raise HTTPException(502, str(exc))
 
 @app.post("/api/dataset/sample")
 def save_sample(payload: SampleRequest):
+    if os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() != "true":
+        raise HTTPException(403, "Training tools are disabled on this deployment")
     try: features = normalize_landmarks(payload.landmarks)
     except ValueError as exc: raise HTTPException(422, str(exc))
     DATASET.parent.mkdir(parents=True, exist_ok=True)
@@ -222,6 +227,8 @@ def dataset_stats():
 @app.post("/api/train")
 def train():
     global model
+    if os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() != "true":
+        raise HTTPException(403, "Training tools are disabled on this deployment")
     try: result = train_model(DATASET)
     except ValueError as exc: raise HTTPException(400, str(exc))
     model = load_model()
@@ -257,23 +264,21 @@ def video_feed():
             time.sleep(0.035)
     return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
-@app.get("/auth/login")
-def auth_login():
-    try: return {"url": spotify.authorize_url()}
-    except ValueError as exc: raise HTTPException(400, str(exc))
-
-@app.get("/auth/callback", response_class=HTMLResponse)
-def auth_callback(code: str = "", state: str = "", error: str = ""):
-    if error: return HTMLResponse(f"<h2>Spotify authorization was declined.</h2><p>{error}</p>", status_code=400)
-    try: spotify.exchange(code, state)
-    except Exception as exc: return HTMLResponse(f"<h2>Spotify connection failed</h2><p>{exc}</p>", status_code=400)
-    return HTMLResponse("<html><body style='font:18px system-ui;background:#101510;color:#fff;padding:48px'><h2>Spotify connected</h2><p>You can close this tab and return to GestureGroove.</p><script>setTimeout(()=>window.close(),1400)</script></body></html>")
-
 @app.get("/api/spotify/status")
-def spotify_status():
-    if not spotify.token: return {"connected": False, "configured": spotify.configured, "track": None, "is_playing": False}
-    try: return {"connected": True, **spotify.current_track()}
-    except Exception as exc: raise HTTPException(502, str(exc))
+def spotify_status(authorization: str | None = Header(default=None)):
+    try: return {"connected": True, **spotify.current_track(bearer_token(authorization))}
+    except PermissionError as exc: raise HTTPException(401, str(exc))
+    except RuntimeError as exc: raise HTTPException(502, str(exc))
+
+def bearer_token(authorization: str | None) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise PermissionError("Connect your Spotify account first")
+    return authorization[7:].strip()
+
+@app.get("/auth/callback")
+def pkce_callback_page():
+    # The browser completes Spotify's PKCE callback; no user token is kept by the server.
+    return FileResponse(ROOT / "frontend" / "index.html")
 
 from fastapi.staticfiles import StaticFiles
 app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

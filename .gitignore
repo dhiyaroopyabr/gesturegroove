@@ -3,6 +3,7 @@
 __pycache__/
 *.py[cod]
 data/models/*.joblib
+!data/models/gesture_rf.joblib
 data/models/*.task
 data/datasets/*.csv
 .DS_Store

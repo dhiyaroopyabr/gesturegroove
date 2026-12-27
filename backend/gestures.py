@@ -50,9 +50,11 @@ def train_model(csv_path: Path = Path(__file__).resolve().parents[1] / "data" / 
         raise ValueError("Train at least two different gesture labels")
     if int(counts.min()) < 2:
         raise ValueError("Each gesture needs at least two samples")
-    stratify = labels if counts.min() >= 2 and len(rows) >= 2 * len(classes) else None
+    test_count = max(len(classes), int(np.ceil(0.25 * len(rows))))
+    test_count = min(test_count, len(rows) - len(classes))
+    stratify = labels if counts.min() >= 2 else None
     X_train, X_test, y_train, y_test = train_test_split(
-        X, labels, test_size=max(0.2, min(0.35, len(classes) / len(rows))), random_state=42,
+        X, labels, test_size=test_count, random_state=42,
         stratify=stratify
     )
     model = RandomForestClassifier(n_estimators=240, class_weight="balanced", random_state=42, n_jobs=-1)
