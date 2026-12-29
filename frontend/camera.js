@@ -52,10 +52,10 @@ export async function startCamera({ video, canvas, onFrame, onSwipe, onError }) 
           const palm = [0, 5, 9, 13, 17].reduce((sum, i) => sum + (1 - hand[i].x), 0) / 5;
           const vertical = [0, 5, 9, 13, 17].reduce((sum, i) => sum + hand[i].y, 0) / 5;
           swipePoints.push({ x: palm, y: vertical, t: now });
-          swipePoints = swipePoints.filter(point => now - point.t <= 420);
+          swipePoints = swipePoints.filter(point => now - point.t <= 500);
           if (now >= swipeCooldownUntil && swipePoints.length >= 4) {
             const first = swipePoints[0], dx = palm - first.x, dy = vertical - first.y;
-            if (now - first.t >= 170 && dx < -0.20 && Math.abs(dy) < 0.22) {
+            if (now - first.t >= 150 && dx < -0.15 && Math.abs(dy) < 0.22) {
               onSwipe(); swipeCooldownUntil = now + 1200; swipePoints = [];
             }
           }

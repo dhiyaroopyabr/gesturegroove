@@ -5,7 +5,7 @@ const LABELS = { open_palm: "Open palm", thumbs_up: "Thumbs up", two_fingers: "T
 const ACTIONS = { open_palm: "play_pause", thumbs_up: "like", two_fingers: "next", pinch: "mute" };
 const trainerMode = new URLSearchParams(location.search).get("mode") === "trainer";
 let config = null, latestLandmarks = null, cameraStarted = false;
-let lastTriggeredGesture = null, lastActionAt = 0, lastPredictionAt = 0, tokenData = readTokens(), lastTrackId = null;
+let lastTriggeredGesture = null, lastActionAt = 0, lastPredictionAt = 0, motionGestureUntil = 0, tokenData = readTokens(), lastTrackId = null;
 
 function readTokens() { try { return JSON.parse(sessionStorage.getItem("gg_spotify_tokens") || "null"); } catch { return null; } }
 function saveTokens(value) { tokenData = value; if (value) sessionStorage.setItem("gg_spotify_tokens", JSON.stringify(value)); else sessionStorage.removeItem("gg_spotify_tokens"); }
@@ -101,7 +101,7 @@ async function predict(points) {
   const now = performance.now(); if (now - lastPredictionAt < 130) return; lastPredictionAt = now;
   try {
     const result = await api("/predict", { method: "POST", body: JSON.stringify({ landmarks: points }) });
-    setGesture(result.gesture, result.confidence);
+    if (performance.now() > motionGestureUntil) setGesture(result.gesture, result.confidence);
     if (result.metadata?.model_ready && result.confidence >= 0.80 && ACTIONS[result.gesture] && tokenData &&
         result.gesture !== lastTriggeredGesture && performance.now() - lastActionAt >= 1200) {
       lastTriggeredGesture = result.gesture; lastActionAt = performance.now();
@@ -119,7 +119,12 @@ async function startBrowserCamera() {
         if (!points) { latestLandmarks = null; lastTriggeredGesture = null; setGesture("No hand"); return; }
         latestLandmarks = points; void predict(points);
       },
-      onSwipe: () => { setGesture("swipe_left", 1); if (tokenData && lastTriggeredGesture !== "swipe_left" && performance.now() - lastActionAt >= 1200) { lastTriggeredGesture = "swipe_left"; lastActionAt = performance.now(); void sendAction("previous", "swipe_left"); } },
+      onSwipe: () => {
+        motionGestureUntil = performance.now() + 900; setGesture("swipe_left", 1);
+        if (tokenData && lastTriggeredGesture !== "swipe_left" && performance.now() - lastActionAt >= 1200) {
+          lastTriggeredGesture = "swipe_left"; lastActionAt = performance.now(); void sendAction("previous", "swipe_left");
+        } else if (!tokenData) toast("Swipe left detected · connect Spotify to go to the previous track");
+      },
       onError: error => { $("cameraLabel").textContent = "CAMERA ERROR"; $("videoHint").classList.remove("loading"); $("videoHint").innerHTML = `<span>CAMERA ERROR</span><small></small><button id="startCameraBtn" class="capture-btn">Try again</button>`; $("videoHint").querySelector("small").textContent = error.message; $("startCameraBtn").addEventListener("click", startBrowserCamera); }
     });
     cameraStarted = true; $("cameraLabel").textContent = "LIVE · ON DEVICE"; $("cameraDot").classList.add("active"); $("videoHint").style.display = "none"; $("systemText").textContent = "Camera live · processing on device";
