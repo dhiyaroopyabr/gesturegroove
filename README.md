@@ -26,7 +26,7 @@ cp .env.example .env
 uvicorn backend.main:app --reload
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Choose **Enable camera** and allow webcam access. The visitor’s browser owns the camera; the Python process does not capture visitor video. The first camera start downloads the official Hand Landmarker task model to `data/models/hand_landmarker.task` for serving to browsers.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). This is **Visitor Mode**: choose **Enable camera**, allow webcam access, connect Spotify, and use the gesture controls. For local dataset capture and training, open [http://127.0.0.1:8000/?mode=trainer](http://127.0.0.1:8000/?mode=trainer). That panel appears only when `ENABLE_TRAINING_TOOLS=true`. The visitor’s browser owns the camera; the Python process does not capture visitor video. The first camera start downloads the official Hand Landmarker task model to `data/models/hand_landmarker.task` for serving to browsers.
 
 ### Spotify setup
 
@@ -40,7 +40,7 @@ For this browser PKCE flow, only the Spotify Client ID is used; never place a Cl
 
 ## Collect and train locally
 
-The dashboard's **Teach your hands** section is intended for the project owner while running locally. It captures landmarks directly from the browser camera and appends only landmark coordinates to the local dataset. For each label, collect at least 2 examples; 15–30 varied samples per gesture is a better starting point. Vary distance, rotation and lighting while keeping the gesture recognizable. Then choose **Train model**. The held-out accuracy and per-class report are returned by the API; with a very small dataset this metric is only a rough signal. Samples append to `data/datasets/gestures.csv` and the model is saved to `data/models/gesture_rf.joblib`.
+In local Trainer Mode (`/?mode=trainer`), the **Teach your hands** section is intended for the project owner. It captures landmarks directly from the browser camera and appends only landmark coordinates to the local dataset. For each label, collect at least 2 examples; 15–30 varied samples per gesture is a better starting point. Vary distance, rotation and lighting while keeping the gesture recognizable. Then choose **Train model**. The held-out accuracy and per-class report are returned by the API; with a very small dataset this metric is only a rough signal. Samples append to `data/datasets/gestures.csv` and the model is saved to `data/models/gesture_rf.joblib`.
 
 Swipe left is detected from a rolling history of palm-center positions because it is a movement, not a static pose. The Random Forest trains on open palm, thumbs up, two fingers and pinch. Add samples and evaluate across separate recording sessions before relying on gesture controls.
 
@@ -86,7 +86,7 @@ data/models/          trained model artifact (created at runtime)
 
 ## Local training and public deployment
 
-- Keep `ENABLE_TRAINING_TOOLS=true` only for your local trainer. Set it to `false` on a public deployment to hide dataset controls and reject writes to the dataset/train endpoints.
+- Keep `ENABLE_TRAINING_TOOLS=true` on your local development server. Set it to `false` on a public deployment: visitors see Visitor Mode, and dataset/train write endpoints reject requests.
 - The trained model artifact can be committed/deployed as `data/models/gesture_rf.joblib`; keep `data/datasets/gestures.csv` private and local. Train on your machine, then deploy the model artifact with the API.
 - For a hosted site, serve the API and page from the same HTTPS origin, add that exact `/auth/callback` URL to Spotify, and provide the public Client ID as an environment variable.
 - Spotify Personal/Development access currently limits an app to five authorized users per Client ID. Wider public access requires the appropriate Spotify access tier. A public website cannot bypass that Spotify limit.

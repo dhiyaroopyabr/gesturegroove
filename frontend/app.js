@@ -3,6 +3,7 @@ import { startCamera } from "./camera.js";
 const $ = id => document.getElementById(id);
 const LABELS = { open_palm: "Open palm", thumbs_up: "Thumbs up", two_fingers: "Two fingers", pinch: "Pinch" };
 const ACTIONS = { open_palm: "play_pause", thumbs_up: "like", two_fingers: "next", pinch: "mute" };
+const trainerMode = new URLSearchParams(location.search).get("mode") === "trainer";
 let config = null, latestLandmarks = null, cameraStarted = false;
 let lastTriggeredGesture = null, lastActionAt = 0, lastPredictionAt = 0, tokenData = readTokens(), lastTrackId = null;
 
@@ -136,11 +137,13 @@ function updateDataset(ds) {
 }
 async function refresh() {
   try {
-    const [health, stats] = await Promise.all([api("/api/health"), api("/api/dataset/stats")]);
+    const health = await api("/api/health");
     $("modelText").textContent = health.model_ready ? "RANDOM FOREST · READY" : "MODEL NOT TRAINED";
+    $("modeLabel").textContent = trainerMode && health.training_enabled ? "LOCAL TRAINER MODE" : "VISITOR MODE";
     if (!cameraStarted) { $("systemText").textContent = health.model_ready ? "Model ready · camera off" : "Ready for camera"; }
     $("systemDot").style.background = health.model_ready ? "var(--green2)" : "#8fbd79";
-    if (!health.training_enabled) $("trainingSection").style.display = "none"; else updateDataset(stats);
+    if (!health.training_enabled || !trainerMode) $("trainingSection").style.display = "none";
+    else { $("trainingSection").style.display = "block"; updateDataset(await api("/api/dataset/stats")); }
     if (tokenData) await refreshSpotify(); else renderDisconnected();
   } catch { $("systemText").textContent = "API unavailable"; }
 }
