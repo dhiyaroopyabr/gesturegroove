@@ -111,7 +111,7 @@ async function predict(points) {
 }
 async function startBrowserCamera() {
   const button = $("startCameraBtn"); button.disabled = true; button.textContent = "Starting camera…";
-  $("cameraLabel").textContent = "STARTING"; $("cameraDot").classList.remove("active");
+  $("cameraLabel").textContent = "Starting"; $("cameraDot").classList.remove("active");
   $("videoHint").classList.add("loading");
   try {
     await startCamera({ video: $("cameraVideo"), canvas: $("landmarkCanvas"),
@@ -125,9 +125,9 @@ async function startBrowserCamera() {
           lastTriggeredGesture = "swipe_left"; lastActionAt = performance.now(); void sendAction("previous", "swipe_left");
         } else if (!tokenData) toast("Swipe left detected · connect Spotify to go to the previous track");
       },
-      onError: error => { $("cameraLabel").textContent = "CAMERA ERROR"; $("videoHint").classList.remove("loading"); $("videoHint").innerHTML = `<span>CAMERA ERROR</span><small></small><button id="startCameraBtn" class="capture-btn">Try again</button>`; $("videoHint").querySelector("small").textContent = error.message; $("startCameraBtn").addEventListener("click", startBrowserCamera); }
+      onError: error => { $("cameraLabel").textContent = "Camera error"; $("videoHint").classList.remove("loading"); $("videoHint").innerHTML = `<span>Camera error</span><small></small><button id="startCameraBtn" class="capture-btn">Try again</button>`; $("videoHint").querySelector("small").textContent = error.message; $("startCameraBtn").addEventListener("click", startBrowserCamera); }
     });
-    cameraStarted = true; $("cameraLabel").textContent = "LIVE · ON DEVICE"; $("cameraDot").classList.add("active"); $("videoHint").style.display = "none"; $("systemText").textContent = "Camera live · processing on device";
+    cameraStarted = true; $("cameraLabel").textContent = "Live · on device"; $("cameraDot").classList.add("active"); $("videoHint").style.display = "none"; $("systemText").textContent = "Camera live · processing on device";
   } catch { button.disabled = false; button.textContent = "Enable camera ↗"; }
 }
 function clock() { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }); }
@@ -143,12 +143,12 @@ function updateDataset(ds) {
 async function refresh() {
   try {
     const health = await api("/api/health");
-    $("modelText").textContent = health.model_ready ? "RANDOM FOREST · READY" : "MODEL NOT TRAINED";
-    $("modeLabel").textContent = trainerMode && health.training_enabled ? "LOCAL TRAINER MODE" : "VISITOR MODE";
+    $("modelText").textContent = health.model_ready ? "Random forest · ready" : "Model not trained";
+    $("modeLabel").textContent = trainerMode && health.training_enabled ? "Local trainer" : "Visitor mode";
     if (health.training_enabled) {
       const modeToggle = $("modeToggle"); modeToggle.style.display = "inline";
       modeToggle.href = trainerMode ? "/" : "/?mode=trainer";
-      modeToggle.textContent = trainerMode ? "VISITOR PREVIEW ↗" : "LOCAL TRAINER ↗";
+      modeToggle.textContent = trainerMode ? "Visitor preview ↗" : "Local trainer ↗";
     } else $("modeToggle").style.display = "none";
     if (!cameraStarted) { $("systemText").textContent = health.model_ready ? "Model ready · camera off" : "Ready for camera"; }
     $("systemDot").style.background = health.model_ready ? "var(--green2)" : "#8fbd79";

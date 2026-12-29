@@ -36,8 +36,8 @@ export async function startCamera({ video, canvas, onFrame, onSwipe, onError }) 
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         if (hand) {
           ctx.lineWidth = Math.max(2, canvas.width / 480);
-          ctx.strokeStyle = "#aef27b";
-          ctx.fillStyle = "#e6ffd5";
+          ctx.strokeStyle = "#91b6ff";
+          ctx.fillStyle = "#f5e3d9";
           for (const [a, b] of EDGES) {
             ctx.beginPath(); ctx.moveTo(hand[a].x * canvas.width, hand[a].y * canvas.height);
             ctx.lineTo(hand[b].x * canvas.width, hand[b].y * canvas.height); ctx.stroke();
