@@ -2,13 +2,10 @@ services:
   - type: web
     name: gesturegroove
     runtime: docker
+    plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
     envVars:
       - key: ENABLE_TRAINING_TOOLS
         value: "false"
-      - key: SPOTIFY_CLIENT_ID
-        sync: false
-      - key: SPOTIFY_REDIRECT_URI
-        sync: false

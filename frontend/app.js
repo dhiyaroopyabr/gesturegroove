@@ -6,6 +6,9 @@ const ACTIONS = { open_palm: "play_pause", thumbs_up: "like", two_fingers: "next
 const trainerMode = new URLSearchParams(location.search).get("mode") === "trainer";
 let config = null, latestLandmarks = null, cameraStarted = false;
 let lastTriggeredGesture = null, lastActionAt = 0, lastPredictionAt = 0, motionGestureUntil = 0, tokenData = readTokens(), lastTrackId = null;
+let localFiles = [], localUrls = [], localIndex = 0, localLiked = false;
+const localAudio = $("localAudio");
+const hasLocalPlaylist = () => localFiles.length > 0;
 
 function readTokens() { try { return JSON.parse(sessionStorage.getItem("gg_spotify_tokens") || "null"); } catch { return null; } }
 function saveTokens(value) { tokenData = value; if (value) sessionStorage.setItem("gg_spotify_tokens", JSON.stringify(value)); else sessionStorage.removeItem("gg_spotify_tokens"); }
@@ -60,9 +63,52 @@ async function validAccessToken() {
 }
 function authHeaders(token) { return { Authorization: `Bearer ${token}` }; }
 function renderDisconnected() {
+  if (hasLocalPlaylist()) { renderLocalTrack(); return; }
   $("connectLabel").textContent = "Connect Spotify"; $("connectBtn").classList.remove("is-connected"); $("connectNote").style.display = "block";
   $("soundWave").classList.remove("playing"); $("trackContent").innerHTML = '<div class="album-placeholder"><span>♫</span><i></i></div><div class="track-info"><div class="track-title">A quiet moment</div><div class="track-artist">Connect Spotify to begin</div></div>';
   $("progressBar").style.width = "0%"; $("elapsed").textContent = "0:00"; $("remaining").textContent = "0:00";
+}
+function updateLocalProgress() {
+  const duration = Number.isFinite(localAudio.duration) ? localAudio.duration : 0, current = localAudio.currentTime || 0;
+  $("progressBar").style.width = `${duration ? Math.min(100, current / duration * 100) : 0}%`;
+  $("elapsed").textContent = fmt(current * 1000); $("remaining").textContent = fmt(duration * 1000);
+}
+function renderLocalTrack() {
+  if (!hasLocalPlaylist()) return;
+  const file = localFiles[localIndex], track = $("trackContent");
+  track.innerHTML = '<div class="album-placeholder"><span>♫</span><i></i></div><div class="track-info"><div class="track-title"></div><div class="track-artist"></div></div>';
+  track.querySelector(".track-title").textContent = file.name.replace(/\.[^.]+$/, "") || file.name;
+  track.querySelector(".track-artist").textContent = `Local file · ${localIndex + 1} of ${localFiles.length}`;
+  $("connectNote").style.display = "block";
+  $("connectNote").innerHTML = '<span>♫</span> Playing from this device · files stay in your browser';
+  $("playButton").textContent = localAudio.paused ? "▶" : "Ⅱ";
+  $("soundWave").classList.toggle("playing", !localAudio.paused);
+  $("likeButton").textContent = localLiked ? "♥" : "♡";
+  $("likeButton").classList.toggle("is-liked", localLiked);
+  $("muteButton").textContent = localAudio.muted ? "×" : "⌁";
+  updateLocalProgress();
+}
+async function playLocalTrack(index, autoplay = true) {
+  if (!hasLocalPlaylist()) return;
+  localIndex = (index + localFiles.length) % localFiles.length; localLiked = false;
+  localAudio.src = localUrls[localIndex]; localAudio.load(); renderLocalTrack();
+  if (autoplay) { try { await localAudio.play(); } catch { toast("Press Play to start this local file", true); } }
+  renderLocalTrack();
+}
+async function runLocalAction(action) {
+  if (action === "play_pause") {
+    if (localAudio.paused) { try { await localAudio.play(); } catch { toast("Choose a local audio file first", true); return; } }
+    else localAudio.pause();
+  } else if (action === "next") await playLocalTrack(localIndex + 1);
+  else if (action === "previous") {
+    if (localAudio.currentTime > 3) localAudio.currentTime = 0;
+    else await playLocalTrack(localIndex - 1);
+  } else if (action === "like") {
+    localLiked = !localLiked; toast(localLiked ? "Liked for this browser session" : "Like removed");
+  } else if (action === "mute") {
+    localAudio.muted = !localAudio.muted; toast(localAudio.muted ? "Local audio muted" : "Local audio unmuted");
+  }
+  renderLocalTrack();
 }
 function renderTrack(data) {
   $("connectLabel").textContent = "Spotify connected · Disconnect"; $("connectBtn").classList.add("is-connected"); $("connectNote").style.display = "none";
@@ -85,6 +131,7 @@ async function refreshSpotify() {
   catch (error) { if (error.message.includes("401")) saveTokens(null); toast(error.message, true); }
 }
 async function sendAction(action, gesture = "manual") {
+  if (hasLocalPlaylist()) { await runLocalAction(action); return; }
   const token = await validAccessToken(); if (!token) { toast("Connect Spotify to control playback", true); return; }
   try {
     const result = await api("/control", { method: "POST", headers: authHeaders(token), body: JSON.stringify({ gesture, action }) });
@@ -102,7 +149,7 @@ async function predict(points) {
   try {
     const result = await api("/predict", { method: "POST", body: JSON.stringify({ landmarks: points }) });
     if (performance.now() > motionGestureUntil) setGesture(result.gesture, result.confidence);
-    if (result.metadata?.model_ready && result.confidence >= 0.80 && ACTIONS[result.gesture] && tokenData &&
+    if (result.metadata?.model_ready && result.confidence >= 0.80 && ACTIONS[result.gesture] && (tokenData || hasLocalPlaylist()) &&
         result.gesture !== lastTriggeredGesture && performance.now() - lastActionAt >= 1200) {
       lastTriggeredGesture = result.gesture; lastActionAt = performance.now();
       void sendAction(ACTIONS[result.gesture], result.gesture);
@@ -121,9 +168,9 @@ async function startBrowserCamera() {
       },
       onSwipe: () => {
         motionGestureUntil = performance.now() + 900; setGesture("swipe_left", 1);
-        if (tokenData && lastTriggeredGesture !== "swipe_left" && performance.now() - lastActionAt >= 1200) {
+        if ((tokenData || hasLocalPlaylist()) && lastTriggeredGesture !== "swipe_left" && performance.now() - lastActionAt >= 1200) {
           lastTriggeredGesture = "swipe_left"; lastActionAt = performance.now(); void sendAction("previous", "swipe_left");
-        } else if (!tokenData) toast("Swipe left detected · connect Spotify to go to the previous track");
+        } else if (!tokenData && !hasLocalPlaylist()) toast("Swipe left detected · choose local files or connect Spotify");
       },
       onError: error => { $("cameraLabel").textContent = "Camera error"; $("videoHint").classList.remove("loading"); $("videoHint").innerHTML = `<span>Camera error</span><small></small><button id="startCameraBtn" class="capture-btn">Try again</button>`; $("videoHint").querySelector("small").textContent = error.message; $("startCameraBtn").addEventListener("click", startBrowserCamera); }
     });
@@ -154,11 +201,26 @@ async function refresh() {
     $("systemDot").style.background = health.model_ready ? "var(--green2)" : "#8fbd79";
     if (!health.training_enabled || !trainerMode) $("trainingSection").style.display = "none";
     else { $("trainingSection").style.display = "block"; updateDataset(await api("/api/dataset/stats")); }
-    if (tokenData) await refreshSpotify(); else renderDisconnected();
+    if (hasLocalPlaylist()) renderLocalTrack(); else if (tokenData) await refreshSpotify(); else renderDisconnected();
   } catch { $("systemText").textContent = "API unavailable"; }
 }
 
 $("connectBtn").addEventListener("click", () => spotifyLogin().catch(error => toast(error.message, true)));
+$("localFilesBtn").addEventListener("click", () => $("localFilesInput").click());
+$("localFilesInput").addEventListener("change", event => {
+  for (const url of localUrls) URL.revokeObjectURL(url);
+  localFiles = [...(event.target.files || [])].filter(file => file.type.startsWith("audio/") || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus)$/i.test(file.name));
+  event.target.value = "";
+  localUrls = localFiles.map(file => URL.createObjectURL(file)); localIndex = 0; localLiked = false;
+  if (!localFiles.length) { toast("Choose one or more audio files", true); return; }
+  $("localFilesBtn").textContent = `♫ Local files (${localFiles.length})`;
+  void playLocalTrack(0); toast(`${localFiles.length} local file${localFiles.length === 1 ? "" : "s"} ready`);
+});
+localAudio.addEventListener("timeupdate", updateLocalProgress);
+localAudio.addEventListener("loadedmetadata", updateLocalProgress);
+localAudio.addEventListener("play", renderLocalTrack);
+localAudio.addEventListener("pause", renderLocalTrack);
+localAudio.addEventListener("ended", () => { if (localFiles.length > 1) void playLocalTrack(localIndex + 1); else renderLocalTrack(); });
 $("startCameraBtn").addEventListener("click", startBrowserCamera);
 document.querySelectorAll("[data-action]").forEach(button => button.addEventListener("click", () => sendAction(button.dataset.action)));
 $("captureBtn").addEventListener("click", async () => {

@@ -5,18 +5,19 @@ GestureGroove is a browser-camera music controller with local model training. Me
 ## Features
 
 - Browser webcam with MediaPipe hand skeleton and landmark tracking. Video frames stay in the browser; landmark coordinates are sent to the local API.
-- Spotify Authorization Code with PKCE. Each browser holds its own short-lived tokens; the backend does not use one shared Spotify login.
+- Browser-local audio files and optional Spotify Authorization Code with PKCE. Each browser holds its own short-lived Spotify tokens; the backend does not use one shared Spotify login.
+- Visitors can choose audio files from their own device; the files are played in-browser and are never uploaded to the server.
 - Swipe-left is detected from motion history; the four static poses use the locally trained Random Forest.
 - Wrist-relative, hand-span normalized 21 × (x, y, z) landmark features.
 - Record labeled examples from the UI and train a scikit-learn Random Forest.
 - `POST /predict` and `POST /control` APIs.
 - Gesture mappings: open palm → play/pause; thumbs up → like; two fingers → next; swipe left → previous; pinch → mute/unmute.
 - Confidence threshold and cooldown for hands-free playback actions.
-- Dataset and model remain local in `data/`.
+- Raw training samples stay local; the trained model artifact can be deployed for visitor inference.
 
 ## Quick start
 
-Use Python 3.10 or 3.11 for the broadest MediaPipe wheel support.
+Use Python 3.12 or 3.13; the deployed model was trained with scikit-learn 1.10.0.
 
 ```bash
 python -m venv .venv
@@ -26,7 +27,7 @@ cp .env.example .env
 uvicorn backend.main:app --reload
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). This is **Visitor Mode**: choose **Enable camera**, allow webcam access, connect Spotify, and use the gesture controls. For local dataset capture and training, open [http://127.0.0.1:8000/?mode=trainer](http://127.0.0.1:8000/?mode=trainer). That panel appears only when `ENABLE_TRAINING_TOOLS=true`. The visitor’s browser owns the camera; the Python process does not capture visitor video. The first camera start downloads the official Hand Landmarker task model to `data/models/hand_landmarker.task` for serving to browsers.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). This is **Visitor Mode**: choose **Enable camera**, allow webcam access, then choose **Local files** to play songs from your device, or connect Spotify where available. The local file player supports the same gesture controls and keeps chosen files in the browser. For local dataset capture and training, open [http://127.0.0.1:8000/?mode=trainer](http://127.0.0.1:8000/?mode=trainer). That panel appears only when `ENABLE_TRAINING_TOOLS=true`. The visitor’s browser owns the camera; the Python process does not capture visitor video. The first camera start downloads the official Hand Landmarker task model to `data/models/hand_landmarker.task` for serving to browsers.
 
 ### Spotify setup
 
@@ -108,3 +109,5 @@ docker run --rm -p 8000:8000 \
 ```
 
 For a hosted service, provide the same environment variables in its settings, use the host's HTTPS domain as `SPOTIFY_REDIRECT_URI`, and add that exact callback to the Spotify Developer Dashboard. Camera use requires the deployed site to be HTTPS. The Spotify Developer app owner must meet Spotify's Premium requirement for Web API requests; without that, Spotify playback calls return 403 even though the site can be deployed.
+
+Without Spotify Premium, deploy and demonstrate local audio mode. Visitors choose their own files; there are no bundled copyrighted tracks or server uploads. The Render blueprint uses its free web-service plan, which may sleep when idle and take time to wake up.
