@@ -91,3 +91,20 @@ data/models/          trained model artifact (created at runtime)
 - For a hosted site, serve the API and page from the same HTTPS origin, add that exact `/auth/callback` URL to Spotify, and provide the public Client ID as an environment variable.
 - Spotify Personal/Development access currently limits an app to five authorized users per Client ID. Wider public access requires the appropriate Spotify access tier. A public website cannot bypass that Spotify limit.
 - Swipe detection uses temporal palm movement; tune the threshold for different cameras and hand distances. Validate gestures across multiple recording sessions before relying on automatic playback actions.
+
+## Container deployment
+
+A `Dockerfile` is included for a generic container host. It packages the trained Random Forest artifact but excludes `.env`, the raw `data/datasets/` CSV, and the local training skill. The container defaults to `ENABLE_TRAINING_TOOLS=false`; trainer API writes also require a loopback request and a loopback host, so remote visitors cannot train even if the setting is accidentally changed.
+
+Build locally after training:
+
+```bash
+docker build -t gesturegroove .
+docker run --rm -p 8000:8000 \
+  -e SPOTIFY_CLIENT_ID=your_client_id \
+  -e SPOTIFY_REDIRECT_URI=https://your-domain/auth/callback \
+  -e ENABLE_TRAINING_TOOLS=false \
+  gesturegroove
+```
+
+For a hosted service, provide the same environment variables in its settings, use the host's HTTPS domain as `SPOTIFY_REDIRECT_URI`, and add that exact callback to the Spotify Developer Dashboard. Camera use requires the deployed site to be HTTPS. The Spotify Developer app owner must meet Spotify's Premium requirement for Web API requests; without that, Spotify playback calls return 403 even though the site can be deployed.

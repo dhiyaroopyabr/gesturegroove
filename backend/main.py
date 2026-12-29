@@ -12,7 +12,7 @@ from typing import Literal
 import cv2
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -43,6 +43,14 @@ def ensure_hand_model() -> Path:
         temp_path.unlink(missing_ok=True)
         raise RuntimeError(f"Could not download the MediaPipe hand model: {exc}")
     return HAND_MODEL_PATH
+
+def training_enabled_for(request: Request) -> bool:
+    """Trainer endpoints are local-only even if a deployment is misconfigured."""
+    if os.getenv("ENABLE_TRAINING_TOOLS", "false").lower() != "true":
+        return False
+    loopback_clients = {"127.0.0.1", "::1", "localhost"}
+    return bool(request.client and request.client.host in loopback_clients
+                and request.url.hostname in loopback_clients)
 
 class PredictRequest(BaseModel):
     landmarks: list[list[float]] = Field(..., min_length=21, max_length=21)
@@ -164,16 +172,16 @@ class Camera:
 camera = Camera()
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
     return {"status": "ok", "model_ready": model is not None, "spotify_configured": spotify.configured,
-            "training_enabled": os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() == "true",
+            "training_enabled": training_enabled_for(request),
             "model_path": str(MODEL_PATH.name)}
 
 @app.get("/api/config")
-def app_config():
+def app_config(request: Request):
     return {"spotify_client_id": spotify.client_id,
             "spotify_redirect_uri": spotify.redirect_uri,
-            "training_enabled": os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() == "true"}
+            "training_enabled": training_enabled_for(request)}
 
 @app.get("/api/hand-model")
 def hand_model_asset():
@@ -203,9 +211,9 @@ def control(payload: ControlRequest, authorization: str | None = Header(default=
     except Exception as exc: raise HTTPException(502, str(exc))
 
 @app.post("/api/dataset/sample")
-def save_sample(payload: SampleRequest):
-    if os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() != "true":
-        raise HTTPException(403, "Training tools are disabled on this deployment")
+def save_sample(payload: SampleRequest, request: Request):
+    if not training_enabled_for(request):
+        raise HTTPException(403, "Training is available only from the local trainer")
     try: features = normalize_landmarks(payload.landmarks)
     except ValueError as exc: raise HTTPException(422, str(exc))
     DATASET.parent.mkdir(parents=True, exist_ok=True)
@@ -225,10 +233,10 @@ def dataset_stats():
     return {"samples": sum(counts.values()), "labels": counts, "model_ready": model is not None}
 
 @app.post("/api/train")
-def train():
+def train(request: Request):
     global model
-    if os.getenv("ENABLE_TRAINING_TOOLS", "true").lower() != "true":
-        raise HTTPException(403, "Training tools are disabled on this deployment")
+    if not training_enabled_for(request):
+        raise HTTPException(403, "Training is available only from the local trainer")
     try: result = train_model(DATASET)
     except ValueError as exc: raise HTTPException(400, str(exc))
     model = load_model()
