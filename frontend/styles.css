@@ -6,3 +6,4 @@
 .video-hint{position:absolute;z-index:5;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(9,13,10,.68);color:#e8f2e5;font:10px var(--mono);letter-spacing:.12em;backdrop-filter:blur(3px)}
 .video-hint .capture-btn{letter-spacing:0}.video-hint small{max-width:85%;font:10px var(--mono);letter-spacing:0;color:#ffb9a8;text-align:center}.video-hint.loading{background:rgba(9,13,10,.45)}
 .record-dot.active{background:var(--green);box-shadow:0 0 9px #aef27b}
+.mode-toggle{color:var(--green);font:9px var(--mono);letter-spacing:.07em;text-decoration:none;white-space:nowrap}.mode-toggle:hover{color:#d4ffb7}

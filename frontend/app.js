@@ -140,6 +140,11 @@ async function refresh() {
     const health = await api("/api/health");
     $("modelText").textContent = health.model_ready ? "RANDOM FOREST · READY" : "MODEL NOT TRAINED";
     $("modeLabel").textContent = trainerMode && health.training_enabled ? "LOCAL TRAINER MODE" : "VISITOR MODE";
+    if (health.training_enabled) {
+      const modeToggle = $("modeToggle"); modeToggle.style.display = "inline";
+      modeToggle.href = trainerMode ? "/" : "/?mode=trainer";
+      modeToggle.textContent = trainerMode ? "VISITOR PREVIEW ↗" : "LOCAL TRAINER ↗";
+    } else $("modeToggle").style.display = "none";
     if (!cameraStarted) { $("systemText").textContent = health.model_ready ? "Model ready · camera off" : "Ready for camera"; }
     $("systemDot").style.background = health.model_ready ? "var(--green2)" : "#8fbd79";
     if (!health.training_enabled || !trainerMode) $("trainingSection").style.display = "none";
