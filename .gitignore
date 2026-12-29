@@ -1,5 +1,6 @@
 .env
 .venv/
+.agents/skills/
 __pycache__/
 *.py[cod]
 data/models/*.joblib
